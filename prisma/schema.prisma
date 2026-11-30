@@ -1,0 +1,564 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserRole {
+  CLIENT
+  RIDER
+  ADMIN
+}
+
+enum VehicleType {
+  MOTO
+  VOITURE
+  VELO
+}
+
+enum RiderVerificationStatus {
+  PENDING_REVIEW
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum DocumentType {
+  CNI
+  DRIVER_LICENSE
+  VEHICLE_REGISTRATION
+  INSURANCE
+}
+
+enum DocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum OrderStatus {
+  PENDING
+  ASSIGNED
+  PICKUP_IN_PROGRESS
+  PICKED_UP
+  DELIVERY_IN_PROGRESS
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  JEKO
+}
+
+enum JekoChannel {
+  WAVE
+  ORANGE
+  MTN
+  MOOV
+  DJAMO
+  JEKO
+}
+
+enum PayerSide {
+  PICKUP
+  DROPOFF
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentPurpose {
+  ORDER_DELIVERY
+  RIDER_CASH_SETTLEMENT
+}
+
+enum WalletTxType {
+  DELIVERY_EARNING
+  CASH_COMMISSION_DEBT
+  CASH_SETTLEMENT
+  PAYOUT_DEBIT
+  PAYOUT_REFUND
+  ADMIN_ADJUSTMENT
+}
+
+enum PayoutStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+enum DisputeReason {
+  PACKAGE_DAMAGED
+  PACKAGE_MISSING
+  WRONG_DELIVERY_CODE
+  RECIPIENT_UNREACHABLE
+  RIDER_MISCONDUCT
+  PRICING_ISSUE
+  OTHER
+}
+
+// ============================================================================
+// AUTH & USERS
+// ============================================================================
+
+model User {
+  id           String    @id @default(uuid())
+  phone        String    @unique
+  name         String
+  email        String?   @unique
+  passwordHash String?
+  role         UserRole  @default(CLIENT)
+  avatarUrl    String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  riderProfile    RiderProfile?
+  customerOrders  Order[]         @relation("CustomerOrders")
+  savedAddresses  SavedAddress[]
+  reviewsGiven    OrderReview[]   @relation("CustomerReviews")
+  disputesOpened  Dispute[]       @relation("DisputeAuthor")
+  disputesHandled Dispute[]       @relation("DisputeResolver")
+  notifications   Notification[]
+  refreshTokens   RefreshToken[]
+  auditLogs       AuditLog[]
+
+  @@index([role, isActive])
+}
+
+model OtpCode {
+  id         String    @id @default(uuid())
+  phone      String
+  codeHash   String
+  purpose    String    @default("AUTH")
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([phone, expiresAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model SavedAddress {
+  id           String   @id @default(uuid())
+  userId       String
+  label        String // Ex: "Maison", "Bureau", "Pharmacie habituelle"
+  commune      String
+  quartier     String?
+  address      String
+  landmark     String?
+  contactName  String
+  contactPhone String
+  instructions String?
+  lat          Float?
+  lng          Float?
+  isDefault    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============================================================================
+// CATALOG, ZONES & PRICING ENGINE
+// ============================================================================
+
+model Category {
+  id          String   @id @default(uuid())
+  slug        String   @unique // colis, repas, pharmacie, courses, gares, documents
+  name        String
+  description String
+  icon        String   @default("PackageCheck")
+  badge       String?
+  highlight   String?
+  basePrice   Int // en FCFA (XOF)
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders Order[]
+}
+
+model Zone {
+  id               String   @id @default(uuid())
+  slug             String   @unique // centre-marche, gares, tazibouo, kennedy, etc.
+  city             String   @default("Daloa")
+  name             String
+  popularQuartiers String[]
+  centerLat        Float?
+  centerLng        Float?
+  surchargeXOF     Int      @default(0) // ex: périphérie / environs
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model PricingRule {
+  id                    String   @id @default(uuid())
+  code                  String   @unique @default("DEFAULT")
+  city                  String   @default("Daloa")
+  intraZoneSurchargeXOF Int      @default(0)
+  interZoneSurchargeXOF Int      @default(500)
+  urgentSurchargeXOF    Int      @default(500)
+  fragileSurchargeXOF   Int      @default(200)
+  perKmRateXOF          Int      @default(150)
+  freeKmIncluded        Float    @default(4.0)
+  minPriceXOF           Int      @default(1000)
+  platformCommissionPct Float    @default(15.0) // 15% commission plateforme, 85% livreur
+  maxCashDebtXOF        Int      @default(50000) // plafond d'espèces avant blocage de nouvelles courses cash
+  isActive              Boolean  @default(true)
+  updatedAt             DateTime @updatedAt
+}
+
+// ============================================================================
+// ESPACE LIVREUR PRO (RIDER, KYC, WALLET & PAYOUTS)
+// ============================================================================
+
+model RiderProfile {
+  id                  String                  @id @default(uuid())
+  userId              String                  @unique
+  vehicleType         VehicleType             @default(MOTO)
+  vehicleModel        String? // Ex: "Moto Haojue 125", "Yamaha YBR"
+  plateNumber         String?
+  primaryZone         String? // Commune / Zone principale d'activité
+  whatsappPhone       String?
+  verificationStatus  RiderVerificationStatus @default(PENDING_REVIEW)
+  rejectionReason     String?
+  isOnline            Boolean                 @default(false)
+  currentLat          Float?
+  currentLng          Float?
+  lastLocationAt      DateTime?
+  rating              Float                   @default(5.0)
+  ratingCount         Int                     @default(0)
+  completedDeliveries Int                     @default(0)
+  offeredMissions     Int                     @default(0)
+  acceptedMissions    Int                     @default(0)
+  walletBalanceXOF    Int                     @default(0) // Solde net positif retirable (ou négatif si dette commission cash)
+  cashOnHandXOF       Int                     @default(0) // Total espèces encaissées sur le terrain non encore réconciliées
+  totalEarnedXOF      Int                     @default(0) // Cumul historique des gains nets du livreur
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
+
+  user               User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents          RiderDocument[]
+  assignedOrders     Order[]             @relation("RiderOrders")
+  reviewsReceived    OrderReview[]
+  walletTransactions WalletTransaction[]
+  payoutRequests     PayoutRequest[]
+  cashSettlements    Payment[]           @relation("RiderCashSettlements")
+
+  @@index([isOnline, verificationStatus])
+  @@index([primaryZone])
+}
+
+model RiderDocument {
+  id              String         @id @default(uuid())
+  riderId         String
+  type            DocumentType
+  fileUrl         String
+  documentNumber  String?
+  expiresAt       DateTime?
+  status          DocumentStatus @default(PENDING)
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  rider RiderProfile @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@unique([riderId, type])
+}
+
+model WalletTransaction {
+  id           String       @id @default(uuid())
+  riderId      String
+  orderId      String?
+  type         WalletTxType
+  amountXOF    Int // positif = crédit portefeuille, négatif = débit
+  balanceAfter Int
+  description  String
+  reference    String?
+  createdAt    DateTime     @default(now())
+
+  rider RiderProfile @relation(fields: [riderId], references: [id], onDelete: Cascade)
+  order Order?       @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([riderId, createdAt])
+}
+
+model PayoutRequest {
+  id              String       @id @default(uuid())
+  riderId         String
+  amountXOF       Int
+  channel         JekoChannel  @default(WAVE)
+  destinationPhone String
+  status          PayoutStatus @default(PENDING)
+  externalRef     String?
+  processedById   String?
+  processedAt     DateTime?
+  rejectionReason String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  rider RiderProfile @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId, status])
+}
+
+// ============================================================================
+// ORDERS / DELIVERIES
+// ============================================================================
+
+model Order {
+  id             String      @id @default(uuid())
+  trackingNumber String      @unique // Ex: SIKA-8241
+  categoryId     String
+  categorySlug   String
+  status         OrderStatus @default(PENDING)
+
+  // Acteur 1 : Client donneur d'ordre
+  customerId    String?
+  customerName  String
+  customerPhone String
+
+  // Acteur 2 : Point A — Enlèvement (où se trouve l'article)
+  pickupCommune      String
+  pickupQuartier     String?
+  pickupAddress      String
+  pickupLandmark     String?
+  pickupContactName  String
+  pickupContactPhone String
+  pickupInstructions String?
+  pickupLat          Float?
+  pickupLng          Float?
+  busCompany         String? // Spécifique retrait en gare (UTB, SBTA, CTE, CKS...)
+  waybillCode        String? // Numéro de bordereau / ticket bagage
+
+  // Acteur 3 : Point B — Destination / Localisation du destinataire
+  dropoffCommune      String
+  dropoffQuartier     String?
+  dropoffAddress      String
+  dropoffLandmark     String?
+  dropoffContactName  String
+  dropoffContactPhone String
+  dropoffInstructions String?
+  dropoffLat          Float?
+  dropoffLng          Float?
+
+  // Détails de l'article (nourriture, médicament, colis, courses...)
+  packageTitle       String
+  packageDescription String?
+  isFragile          Boolean @default(false)
+  isUrgent           Boolean @default(false)
+  prescriptionUrl    String? // Pour pharmacie / ordonnance médicale
+  estimatedItemCostXOF Int? // Montant éventuel d'avance marchandise (supermarché / pharmacie)
+
+  // Livreur assigné
+  riderId String?
+
+  // Tarification & Répartition financière (FCFA - XOF)
+  distanceKm            Float
+  estimatedMinutes      Int
+  priceXOF              Int
+  platformCommissionXOF Int
+  riderEarningsXOF      Int
+
+  // Sécurité & Preuve de remise
+  deliveryCode         String // Code secret à 4 chiffres (masqué pour le livreur !)
+  deliveryCodeAttempts Int     @default(0)
+  pickupProofUrl       String?
+  deliveryProofUrl     String?
+
+  // Cycle de vie horodaté
+  assignedAt     DateTime?
+  pickupStartedAt DateTime?
+  pickedUpAt     DateTime?
+  inTransitAt    DateTime?
+  deliveredAt    DateTime?
+  cancelledAt    DateTime?
+  cancelReason   String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  category           Category             @relation(fields: [categoryId], references: [id])
+  customer           User?                @relation("CustomerOrders", fields: [customerId], references: [id], onDelete: SetNull)
+  rider              RiderProfile?        @relation("RiderOrders", fields: [riderId], references: [id], onDelete: SetNull)
+  statusHistory      OrderStatusHistory[]
+  payment            Payment?
+  review             OrderReview?
+  disputes           Dispute[]
+  walletTransactions WalletTransaction[]
+
+  @@index([status, pickupCommune])
+  @@index([customerId, createdAt])
+  @@index([riderId, status])
+}
+
+model OrderStatusHistory {
+  id          String      @id @default(uuid())
+  orderId     String
+  status      OrderStatus
+  changedById String?
+  actorRole   UserRole?
+  note        String?
+  lat         Float?
+  lng         Float?
+  createdAt   DateTime    @default(now())
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, createdAt])
+}
+
+model OrderReview {
+  id         String   @id @default(uuid())
+  orderId    String   @unique
+  customerId String
+  riderId    String
+  rating     Int // 1 à 5
+  comment    String?
+  createdAt  DateTime @default(now())
+
+  order    Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  customer User         @relation("CustomerReviews", fields: [customerId], references: [id], onDelete: Cascade)
+  rider    RiderProfile @relation(fields: [riderId], references: [id], onDelete: Cascade)
+
+  @@index([riderId])
+}
+
+// ============================================================================
+// PAYMENTS (JEKO & ESPÈCES) & WEBHOOK IDEMPOTENCY
+// ============================================================================
+
+model Payment {
+  id              String         @id @default(uuid())
+  purpose         PaymentPurpose @default(ORDER_DELIVERY)
+  orderId         String?        @unique
+  riderId         String? // Renseigné pour un reversement d'espèces livreur via Jèko
+  reference       String         @unique
+  method          PaymentMethod
+  jekoChannel     JekoChannel?
+  payerSide       PayerSide      @default(DROPOFF)
+  status          PaymentStatus  @default(PENDING)
+  amountXOF       Int
+  deliveryFeeXOF  Int
+  jekoRequestId   String?        @unique
+  redirectUrl     String?
+  errorReason     String?
+  paidAt          DateTime?
+  collectedByRider Boolean       @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  order Order?        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  rider RiderProfile? @relation("RiderCashSettlements", fields: [riderId], references: [id], onDelete: SetNull)
+
+  @@index([status, method])
+}
+
+model WebhookEvent {
+  id          String   @id @default(uuid())
+  provider    String   @default("JEKO")
+  eventKey    String   @unique
+  eventType   String
+  payload     Json
+  processedAt DateTime @default(now())
+}
+
+// ============================================================================
+// DISPUTES (LITIGES), NOTIFICATIONS & AUDIT LOGS
+// ============================================================================
+
+model Dispute {
+  id           String        @id @default(uuid())
+  orderId      String
+  openedById   String
+  reason       DisputeReason
+  description  String
+  evidenceUrls String[]
+  status       DisputeStatus @default(OPEN)
+  resolution   String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  order      Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  openedBy   User  @relation("DisputeAuthor", fields: [openedById], references: [id])
+  resolvedBy User? @relation("DisputeResolver", fields: [resolvedById], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  type      String // ORDER_STATUS, NEW_MISSION, PAYMENT, KYC, DISPUTE
+  metadata  Json?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?
+  action     String
+  entityType String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

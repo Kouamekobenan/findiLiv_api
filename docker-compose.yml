@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: findliv_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: findliv
+      POSTGRES_PASSWORD: findliv_secret
+      POSTGRES_DB: findliv_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - findliv_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U findliv -d findliv_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  findliv_pgdata:
