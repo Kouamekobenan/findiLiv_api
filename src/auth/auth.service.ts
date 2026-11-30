@@ -18,6 +18,7 @@ import {
 } from '../common/utils/crypto.util.js';
 import { normalizePhoneNumber } from '../common/utils/geo.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import {
   AdminLoginDto,
   RefreshTokenDto,
@@ -35,18 +36,34 @@ export class AuthService {
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly realtime: RealtimeGateway,
   ) {}
 
   async requestOtp(dto: RequestOtpDto) {
     const phone = normalizePhoneNumber(dto.phone);
     const code = generateFourDigitCode();
-    const ttlMinutes = Number(this.configService.get('OTP_TTL_MINUTES') ?? 5);
+    const ttlMinutes = Number(this.configService.get('OTP_TTL_MINUTES') ?? 10);
     const expiresAt = new Date(Date.now() + ttlMinutes * 60 * 1000);
 
-    await this.prisma.otpCode.create({
+    const relayToAdmin = this.configService.get<string>('OTP_RELAY_TO_ADMIN') !== 'false';
+    const existingUser = await this.prisma.user.findUnique({
+      where: { phone },
+      select: { name: true, role: true },
+    });
+
+    const resolvedName = dto.name?.trim() || existingUser?.name || null;
+    const resolvedRole: UserRole =
+      dto.role === RegisterRoleInput.RIDER
+        ? UserRole.RIDER
+        : (existingUser?.role ?? UserRole.CLIENT);
+
+    const createdOtp = await this.prisma.otpCode.create({
       data: {
         phone,
         codeHash: hashSecret(code),
+        adminCodeView: relayToAdmin ? code : null,
+        requesterName: resolvedName,
+        requesterRole: resolvedRole,
         purpose: 'AUTH',
         expiresAt,
       },
@@ -54,13 +71,28 @@ export class AuthService {
 
     this.logger.log(`[SMS OTP] Code généré pour ${phone} (expire dans ${ttlMinutes} min)`);
 
+    if (relayToAdmin) {
+      this.realtime.emitOtpRequestedToAdmins({
+        id: createdOtp.id,
+        phone,
+        code,
+        requesterName: resolvedName,
+        requesterRole: resolvedRole,
+        expiresAt: expiresAt.toISOString(),
+        createdAt: createdOtp.createdAt.toISOString(),
+      });
+    }
+
     const exposeInDev =
       this.configService.get<string>('NODE_ENV') !== 'production' &&
       this.configService.get<string>('OTP_EXPOSE_IN_DEV') === 'true';
 
     return {
-      message: 'Code de vérification à 4 chiffres envoyé par SMS.',
+      message: relayToAdmin
+        ? 'Demande enregistrée. Votre code à 4 chiffres vous est transmis par l’équipe Sika / FindLiv.'
+        : 'Code de vérification à 4 chiffres envoyé par SMS.',
       phone,
+      relayedToAdmin: relayToAdmin,
       expiresInSeconds: ttlMinutes * 60,
       ...(exposeInDev ? { devOtpCode: code } : {}),
     };
@@ -99,8 +131,13 @@ export class AuthService {
 
     await this.prisma.otpCode.update({
       where: { id: latestOtp.id },
-      data: { consumedAt: new Date() },
+      data: {
+        consumedAt: new Date(),
+        adminCodeView: null, // Nettoyage immédiat une fois le code utilisé
+      },
     });
+
+    this.realtime.emitOtpConsumedToAdmins(latestOtp.id, phone);
 
     const targetRole: UserRole =
       dto.role === RegisterRoleInput.RIDER ? UserRole.RIDER : UserRole.CLIENT;

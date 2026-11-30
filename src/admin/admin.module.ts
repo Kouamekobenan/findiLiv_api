@@ -159,6 +159,16 @@ export class AdminController {
     return this.adminService.resolveDispute(admin.sub, disputeId, dto);
   }
 
+  @Get('otp-codes')
+  @ApiQuery({ name: 'activeOnly', required: false, type: Boolean })
+  @ApiOperation({
+    summary:
+      'Lister les codes SMS OTP générés à transmettre aux utilisateurs (mode relais Admin sans passerelle SMS)',
+  })
+  listOtpCodes(@Query('activeOnly') activeOnly?: string) {
+    return this.adminService.listOtpCodes(activeOnly === 'true');
+  }
+
   @Get('audit-logs')
   @ApiOperation({ summary: 'Consulter le journal d’audit des actions administratives' })
   listAuditLogs() {

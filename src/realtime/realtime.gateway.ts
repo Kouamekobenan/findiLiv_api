@@ -167,6 +167,22 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     }
     this.server?.to('admins:supervision').emit('admin:order-updated', params.order);
   }
+
+  emitOtpRequestedToAdmins(otpPayload: {
+    id: string;
+    phone: string;
+    code: string;
+    requesterName: string | null;
+    requesterRole: UserRole | null;
+    expiresAt: string;
+    createdAt: string;
+  }) {
+    this.server?.to('admins:supervision').emit('admin:otp-requested', otpPayload);
+  }
+
+  emitOtpConsumedToAdmins(otpId: string, phone: string) {
+    this.server?.to('admins:supervision').emit('admin:otp-consumed', { otpId, phone });
+  }
 }
 
 @Global()

@@ -47,6 +47,7 @@ export class AdminService {
       totalClientsCount,
       openDisputesCount,
       pendingPayoutsCount,
+      pendingOtpCount,
       recentOrders,
     ] = await Promise.all([
       this.prisma.order.count({
@@ -74,6 +75,13 @@ export class AdminService {
         where: { status: { in: [DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW] } },
       }),
       this.prisma.payoutRequest.count({ where: { status: PayoutStatus.PENDING } }),
+      this.prisma.otpCode.count({
+        where: {
+          consumedAt: null,
+          adminCodeView: { not: null },
+          expiresAt: { gt: now },
+        },
+      }),
       this.prisma.order.findMany({
         include: ORDER_RELATIONS_INCLUDE,
         orderBy: { createdAt: 'desc' },
@@ -95,6 +103,7 @@ export class AdminService {
         totalDeliveredCount: totalDeliveredAgg._count.id,
         openDisputesCount,
         pendingPayoutsCount,
+        pendingOtpCount,
       },
       recentOrders: recentOrders.map((o) =>
         serializeOrder(o, { includeDeliveryCode: true }),
@@ -491,6 +500,38 @@ export class AdminService {
     });
 
     return dispute;
+  }
+
+  async listOtpCodes(activeOnly = false) {
+    const now = new Date();
+    const records = await this.prisma.otpCode.findMany({
+      where: activeOnly
+        ? {
+            consumedAt: null,
+            adminCodeView: { not: null },
+            expiresAt: { gt: now },
+          }
+        : {},
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+
+    return records.map((otp) => {
+      const isConsumed = otp.consumedAt !== null;
+      const isExpired = !isConsumed && otp.expiresAt <= now;
+      return {
+        id: otp.id,
+        phone: otp.phone,
+        code: isConsumed || isExpired ? null : otp.adminCodeView,
+        requesterName: otp.requesterName,
+        requesterRole: otp.requesterRole,
+        status: isConsumed ? 'CONSUMED' : isExpired ? 'EXPIRED' : 'PENDING',
+        attempts: otp.attempts,
+        expiresAt: otp.expiresAt.toISOString(),
+        consumedAt: otp.consumedAt ? otp.consumedAt.toISOString() : null,
+        createdAt: otp.createdAt.toISOString(),
+      };
+    });
   }
 
   async listAuditLogs() {

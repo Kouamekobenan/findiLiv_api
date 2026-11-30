@@ -149,16 +149,20 @@ model User {
 }
 
 model OtpCode {
-  id         String    @id @default(uuid())
-  phone      String
-  codeHash   String
-  purpose    String    @default("AUTH")
-  attempts   Int       @default(0)
-  expiresAt  DateTime
-  consumedAt DateTime?
-  createdAt  DateTime  @default(now())
+  id            String    @id @default(uuid())
+  phone         String
+  codeHash      String
+  adminCodeView String? // Visible uniquement par l'Admin tant qu'aucune passerelle SMS n'est branchée
+  requesterName String?
+  requesterRole UserRole?
+  purpose       String    @default("AUTH")
+  attempts      Int       @default(0)
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
 
   @@index([phone, expiresAt])
+  @@index([createdAt])
 }
 
 model RefreshToken {
