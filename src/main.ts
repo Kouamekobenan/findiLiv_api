@@ -53,7 +53,7 @@ async function bootstrap() {
   });
 
   const port = Number(process.env.PORT ?? 3001);
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
   logger.log(`🚀 API active sur http://localhost:${port}/${apiPrefix}`);
   logger.log(`📚 Documentation Swagger disponible sur http://localhost:${port}/api/docs`);
 }
