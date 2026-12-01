@@ -83,18 +83,20 @@ export class AuthService {
       });
     }
 
-    const exposeInDev =
-      this.configService.get<string>('NODE_ENV') !== 'production' &&
+    const showOtpToUser =
+      this.configService.get<string>('OTP_SHOW_TO_USER') !== 'false' ||
       this.configService.get<string>('OTP_EXPOSE_IN_DEV') === 'true';
 
     return {
-      message: relayToAdmin
-        ? 'Demande enregistrée. Votre code à 4 chiffres vous est transmis par l’équipe Sika / FindLiv.'
-        : 'Code de vérification à 4 chiffres envoyé par SMS.',
+      message: showOtpToUser
+        ? `Votre code de vérification est : ${code}`
+        : relayToAdmin
+          ? 'Demande enregistrée. Votre code à 4 chiffres vous est transmis par l’équipe Sika / FindLiv.'
+          : 'Code de vérification à 4 chiffres envoyé par SMS.',
       phone,
       relayedToAdmin: relayToAdmin,
       expiresInSeconds: ttlMinutes * 60,
-      ...(exposeInDev ? { devOtpCode: code } : {}),
+      ...(showOtpToUser ? { devOtpCode: code } : {}),
     };
   }
 
