@@ -304,6 +304,12 @@ export class AdminService {
     return updated;
   }
 
+  async listAllCategories() {
+    return this.prisma.category.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+  }
+
   async upsertCategory(adminId: string, dto: UpsertCategoryDto) {
     const cat = await this.prisma.category.upsert({
       where: { slug: dto.slug.trim().toLowerCase() },

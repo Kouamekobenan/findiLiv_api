@@ -52,7 +52,7 @@ export class OrdersService {
       currentUser?.name ||
       dto.customerName?.trim() ||
       dto.pickup.contactName.trim() ||
-      'Client FindLiv';
+      'Client Sika';
 
     const rawCustomerPhone =
       currentUser?.phone || dto.customerPhone || dto.pickup.contactPhone;

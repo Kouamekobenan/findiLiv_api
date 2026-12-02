@@ -18,7 +18,7 @@ async function bootstrap() {
 
   app.use(helmet());
 
-  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,https://findlivraison.vercel.app')
+  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,https://findlivraison.vercel.app,https://sikalivraison.vercel.app')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);

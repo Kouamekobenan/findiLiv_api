@@ -18,7 +18,20 @@ import { PrismaService } from '../prisma/prisma.service.js';
 @WebSocketGateway({
   namespace: '/realtime',
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (process.env.NODE_ENV !== 'production') {
+        return callback(null, true);
+      }
+      const allowed = (process.env.CORS_ORIGINS || '')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean);
+      if (allowed.length === 0 || allowed.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origine WebSocket non autorisée'), false);
+    },
     credentials: true,
   },
 })

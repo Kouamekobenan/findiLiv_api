@@ -269,7 +269,7 @@ export class RidersService {
       rider.verificationStatus !== RiderVerificationStatus.VERIFIED
     ) {
       throw new ForbiddenException(
-        'Vos documents administratifs sont en cours de vérification par l’équipe FindLiv.',
+        'Vos documents administratifs sont en cours de vérification par l’équipe Sika Livraison.',
       );
     }
 

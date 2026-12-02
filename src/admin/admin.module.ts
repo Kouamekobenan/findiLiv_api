@@ -107,6 +107,12 @@ export class AdminController {
     return this.adminService.toggleUserActive(admin.sub, userId, dto);
   }
 
+  @Get('categories')
+  @ApiOperation({ summary: 'Lister toutes les catégories (actives et masquées)' })
+  listCategories() {
+    return this.adminService.listAllCategories();
+  }
+
   @Post('categories')
   @ApiOperation({ summary: 'Créer ou mettre à jour une catégorie de service et son tarif de base' })
   upsertCategory(
