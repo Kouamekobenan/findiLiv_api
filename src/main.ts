@@ -16,15 +16,45 @@ async function bootstrap() {
   const apiPrefix = process.env.API_PREFIX || 'api/v1';
   app.setGlobalPrefix(apiPrefix);
 
-  app.use(helmet());
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    }),
+  );
 
-  const allowedOrigins = (process.env.CORS_ORIGINS || 'http://localhost:3000,https://findlivraison.vercel.app,https://sikalivraison.vercel.app')
+  const defaultOrigins = [
+    'http://localhost:3000',
+    'http://localhost:3001',
+    'https://findlivraison.vercel.app',
+    'https://sikalivraison.vercel.app',
+    'https://sika-livraison.ci',
+  ];
+
+  const envOrigins = (process.env.CORS_ORIGINS || '')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
+  const allowAll = envOrigins.includes('*');
+  const mergedOrigins = new Set([...defaultOrigins, ...envOrigins]);
+  const vercelPreviewRegex = /^https:\/\/(sikalivraison|findlivraison)(-[a-z0-9-]+)?\.vercel\.app$/i;
+
   app.enableCors({
-    origin: allowedOrigins,
+    origin: (requestOrigin, callback) => {
+      if (!requestOrigin || allowAll) {
+        callback(null, true);
+        return;
+      }
+      const normalized = requestOrigin.trim().replace(/\/+$/, '');
+      if (mergedOrigins.has(normalized) || vercelPreviewRegex.test(normalized)) {
+        callback(null, true);
+        return;
+      }
+      logger.warn(`CORS bloqué pour l’origine non autorisée : ${requestOrigin}`);
+      callback(null, false);
+    },
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With'],
     credentials: true,
   });
 
